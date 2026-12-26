@@ -1,10 +1,10 @@
-# Dukascopy Downloader v1.0.0
+# Dukascopy Downloader v2.0.0
 
 Windows 10 / 11（64ビット）向けのソースコードです。
 
-[Windows版 EXE を保存](https://github.com/hiro0920753/DukascopyDownloader/releases/download/v1.0.0/Dukascopy-Downloader-1.0.0-x64.exe)
+[Windows版 EXE を保存](https://github.com/hiro0920753/DukascopyDownloader/releases/download/v2.0.0/Dukascopy-Downloader-2.0.0-x64.exe)
 
-[note第1弾](https://note.com/hiro_dev/n/n5bd5a83f150f) の初版です。データ取得に失敗する場合は [v2.0.0](https://github.com/hiro0920753/DukascopyDownloader/releases/tag/v2.0.0) をお使いください。
+[画像付きの使い方ガイド](https://hiro0920753.github.io/DukascopyDownloader/)
 
 ## 開発とビルド
 
@@ -18,7 +18,7 @@ npm start
 アプリを閉じてからテストとビルドを実行します。
 
 ~~~powershell
-node test_candle.js
+npm test
 npm run build:portable
 ~~~
 

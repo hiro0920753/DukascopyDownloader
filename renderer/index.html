@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="ja" data-theme="system">
 <head>
   <meta charset="UTF-8">
 
@@ -9,6 +9,7 @@
       default-src 'self';
       script-src 'self';
       style-src 'self';
+      img-src 'self' data:;
     "
   >
 
@@ -24,17 +25,34 @@
 
 <body>
   <main class="container">
-    <h1>Dukascopy Downloader</h1>
+    <header class="app-header">
+      <div>
+        <h1>Dukascopy Downloader</h1>
+        <p class="description">ヒストリカルデータの取得・CSV変換・品質検証</p>
+      </div>
+      <label class="theme-control" for="theme-select">
+        外観
+        <select id="theme-select">
+          <option value="system">システム設定</option>
+          <option value="light">ライト</option>
+          <option value="dark">ダーク</option>
+        </select>
+      </label>
+    </header>
 
-    <p class="description">
-      DukascopyのTickデータを取得し、任意の分足CSVへ変換します。
-    </p>
-
-    <form id="download-form">
+    <nav class="app-tabs" aria-label="画面切替">
+      <button class="small-button active-tab" data-tab="download">ダウンロード</button>
+      <button class="small-button" data-tab="manager">データ管理</button>
+      <button class="small-button" data-tab="inspector">品質検証</button>
+      <button class="small-button" data-tab="analysis">分析</button>
+      <button class="small-button" data-tab="settings">設定</button>
+    </nav>
+    <div id="download-view">
+    <form id="download-form" class="download-layout">
 
       <!-- 通貨ペア選択 -->
-      <fieldset class="instrument-fieldset">
-        <legend>通貨ペア</legend>
+      <section class="instrument-fieldset panel" aria-labelledby="instruments-title">
+        <h2 id="instruments-title">通貨ペアの選択</h2>
 
         <div class="instrument-actions">
           <button
@@ -60,6 +78,7 @@
           >
             選択解除
           </button>
+          <span id="selected-count" class="selected-count" aria-live="polite"></span>
         </div>
 
         <h2 class="instrument-group-title">
@@ -351,8 +370,29 @@
             NZD/CAD
           </label>
         </div>
-      </fieldset>
+      </section>
 
+      <section class="settings-panel panel" aria-labelledby="settings-title">
+      <h2 id="settings-title">ダウンロード設定</h2>
+      <div class="field">
+        <label for="period-preset">取得期間（UTC）</label>
+        <select id="period-preset">
+          <option value="custom">日付を指定</option>
+          <option value="1d">直近1日</option>
+          <option value="7d">直近1週間</option>
+          <option value="1m">直近1か月</option>
+          <option value="3m">直近3か月</option>
+          <option value="6m">直近6か月</option>
+          <option value="12m">直近1年</option>
+          <option value="24m">直近2年</option>
+          <option value="36m">直近3年</option>
+          <option value="60m">直近5年</option>
+          <option value="84m">直近7年</option>
+          <option value="120m">直近10年</option>
+          <option value="180m">直近15年</option>
+          <option value="240m">直近20年</option>
+        </select>
+      </div>
       <!-- 日付 -->
       <div class="date-row">
         <div class="field">
@@ -410,8 +450,28 @@
           <option value="240">
             4時間足
           </option>
+          <option value="1440">日足</option>
         </select>
       </div>
+      <details class="field">
+        <summary>追加時間足・任意分数</summary>
+        <div class="extra-frames">
+          <label><input type="checkbox" name="extra-timeframe" value="1"> M1</label>
+          <label><input type="checkbox" name="extra-timeframe" value="5"> M5</label>
+          <label><input type="checkbox" name="extra-timeframe" value="15"> M15</label>
+          <label><input type="checkbox" name="extra-timeframe" value="30"> M30</label>
+          <label><input type="checkbox" name="extra-timeframe" value="60"> H1</label>
+          <label><input type="checkbox" name="extra-timeframe" value="240"> H4</label>
+          <label><input type="checkbox" name="extra-timeframe" value="1440"> D1</label>
+        </div>
+        <label for="custom-minutes">任意の分数（省略可）</label>
+        <input id="custom-minutes" type="number" min="1" max="525600" step="1" placeholder="例：7">
+      </details>
+      <fieldset class="quality-settings">
+        <legend>保存するデータ</legend>
+        <label><input type="checkbox" id="generate-candles" checked> ローソク足を生成</label>
+        <label><input type="checkbox" id="save-raw-ticks"> 生Tick CSVを保存</label>
+      </fieldset>
 
       <!-- 保存先 -->
       <div class="field">
@@ -437,7 +497,34 @@
         </div>
       </div>
 
+      <fieldset class="quality-settings">
+        <legend>データ品質検証</legend>
+        <label><input type="checkbox" id="quality-check" checked> ダウンロードデータを品質検証</label>
+        <label><input type="checkbox" id="generate-report" checked> HTMLレポートを生成</label>
+        <label><input type="checkbox" id="auto-report"> 完了後にレポートを自動表示</label>
+      </fieldset>
+      <div class="field">
+        <label for="download-mode">取得モード</label>
+        <select id="download-mode">
+          <option value="incremental">新規・差分更新（取得済みを再利用）</option>
+          <option value="force">強制再ダウンロード</option>
+          <option value="local">保存済みTickから生成（通信なし）</option>
+        </select>
+      </div>
+      <p class="processed-hours" id="capacity-estimate"></p>
+      <details class="field">
+        <summary>追加出力形式</summary>
+        <div class="extra-frames">
+          <label><input type="checkbox" name="download-format" value="ohlcv_csv"> OHLCV CSV</label>
+          <label><input type="checkbox" name="download-format" value="mt4_csv"> MT4 CSV</label>
+          <label><input type="checkbox" name="download-format" value="mt5_bar_csv"> MT5 M1</label>
+          <label><input type="checkbox" name="download-format" value="mt5_tick_csv"> MT5 Tick</label>
+          <label><input type="checkbox" name="download-format" value="parquet"> Parquet</label>
+        </div>
+        <p class="processed-hours">変換画面の出力時刻・集約基準設定が適用されます。</p>
+      </details>
       <!-- 実行 -->
+      <div class="download-actions">
       <button
         id="download-button"
         type="submit"
@@ -445,29 +532,195 @@
       >
         ダウンロード開始
       </button>
+      <button id="cancel-button" class="small-button cancel-button" type="button" disabled>キャンセル</button>
+      <button id="pause-button" class="small-button" type="button" disabled>一時停止</button>
+      </div>
+      </section>
     </form>
 
     <!-- 進捗 -->
-    <section class="progress-section">
+    <section class="progress-section panel">
+      <div class="section-heading">
+        <h2>処理状況</h2>
+        <div class="progress-metrics">
+          <div class="eta-metric"><span>予測完了時刻</span><output id="eta-text" aria-live="polite">—</output></div>
+          <output id="progress-percent" for="progress-bar">0%</output>
+        </div>
+      </div>
       <progress
         id="progress-bar"
         value="0"
         max="100"
       ></progress>
 
-      <p id="status-text">
+      <p id="status-text" role="status">
         待機中
       </p>
+      <p id="processed-hours" class="processed-hours"></p>
     </section>
 
+    <details class="panel log-section" id="conversion-panel">
+      <summary>保存済みデータの変換</summary>
+      <div class="conversion-settings">
+        <button id="select-convert-files" class="small-button" type="button">変換元ファイルを選択</button>
+        <p id="convert-file-list" class="processed-hours">CSVまたはParquetを選択してください。</p>
+        <fieldset class="quality-settings">
+          <legend>出力形式</legend>
+          <div class="extra-frames">
+            <label><input type="checkbox" name="convert-format" value="standard_csv" checked> 標準CSV</label>
+            <label><input type="checkbox" name="convert-format" value="raw_tick_csv"> 生Tick CSV</label>
+            <label><input type="checkbox" name="convert-format" value="ohlcv_csv"> OHLCV CSV</label>
+            <label><input type="checkbox" name="convert-format" value="mt4_csv"> MT4 CSV</label>
+            <label><input type="checkbox" name="convert-format" value="mt5_bar_csv"> MT5 M1</label>
+            <label><input type="checkbox" name="convert-format" value="mt5_tick_csv"> MT5 Tick</label>
+            <label><input type="checkbox" name="convert-format" value="parquet"> Parquet</label>
+          </div>
+        </fieldset>
+        <div class="date-row">
+          <div class="field"><label for="convert-zone">表示タイムゾーン</label>
+            <select id="convert-zone"><option>UTC</option><option>Asia/Tokyo</option><option>America/New_York</option><option>Europe/London</option><option>Europe/Helsinki</option><option>UTC+09:00</option><option value="custom">固定オフセット・任意IANA</option></select>
+            <input id="convert-custom-zone" placeholder="例：UTC+02:30" hidden>
+          </div>
+          <div class="field"><label for="convert-basis">集約基準（生Tickのみ）</label>
+            <select id="convert-basis"><option value="utc">UTC基準</option><option value="local">表示タイムゾーン基準で再集約</option></select>
+          </div>
+          <div class="field"><label for="convert-minutes">生成する時間足（分）</label><input id="convert-minutes" type="number" min="1" max="525600" value="15"></div>
+          <div class="field"><label for="convert-point">1ポイントの価格差（任意）</label><input id="convert-point" type="number" min="0.00000001" step="any" placeholder="FXは自動判定"></div>
+          <div class="field"><label for="convert-symbol">銘柄名（任意）</label><input id="convert-symbol" placeholder="例：XAUUSD"></div>
+        </div>
+        <button class="small-button report-button" id="convert-start" type="button">変換開始</button>
+        <button class="small-button" id="convert-cancel" type="button" disabled>キャンセル</button>
+        <p id="convert-message" class="processed-hours">出力先はダウンロード設定の保存先です。</p>
+        <div id="convert-results"></div>
+      </div>
+    </details>
+    <details class="panel log-section" id="history-panel">
+      <summary>取得履歴</summary>
+      <button class="small-button" type="button" id="refresh-history">履歴を更新</button>
+      <p id="history-message"></p>
+      <div class="result-table"><table><thead><tr><th>銘柄</th><th>時間足</th><th>取得状況</th><th>品質</th><th>レコード数</th><th>ファイルサイズ</th><th>最終更新</th><th>ファイル</th></tr></thead><tbody id="history-rows"></tbody></table></div>
+    </details>
     <!-- ログ -->
-    <section class="log-section">
-      <h2>ログ</h2>
-
+    <details class="log-section panel">
+      <summary>処理ログ</summary>
       <pre id="log-output"></pre>
+    </details>
+    </div>
+    <section id="manager-view" hidden>
+      <section class="panel">
+        <div class="section-heading"><h2>データ管理</h2><button id="manager-select-root" class="small-button">保存先を選択</button></div>
+        <p id="manager-root" class="processed-hours">保存先を選択してください。</p>
+        <div class="manager-dashboard" id="manager-dashboard"></div>
+        <div class="result-controls">
+          <button id="manager-refresh" class="small-button">一覧を更新</button><button id="manager-rebuild" class="small-button">索引を再構築</button>
+          <button id="manager-folder" class="small-button">保存先を開く</button><button id="manager-cancel" class="small-button" disabled>キャンセル</button>
+        </div>
+        <p id="manager-message" role="status" class="processed-hours"></p>
+      </section>
+      <section class="panel log-section">
+        <div class="analysis-fields">
+          <label>銘柄検索<input id="manager-search" placeholder="EURUSD"></label>
+          <label>時間足<select id="manager-frame"><option value="">すべて</option></select></label>
+          <label>データ種別<select id="manager-type"><option value="">すべて</option><option value="tick">生Tick</option><option value="candles">ローソク足</option></select></label>
+          <label>品質<select id="manager-quality"><option value="">すべて</option><option value="OK">正常</option><option value="WARNING">要確認</option><option value="ERROR">異常</option><option value="UNKNOWN">未検証</option></select></label>
+          <label>並べ替え<select id="manager-sort"><option value="symbol">銘柄</option><option value="end">最新日</option><option value="bytes">容量</option><option value="quality">品質</option><option value="status">更新状態</option></select></label>
+        </div>
+        <div class="result-controls manager-actions">
+          <button id="manager-plan" class="primary-button">選択データを更新</button>
+          <button id="manager-validate" class="small-button">品質再検証</button><button id="manager-report" class="small-button">レポート</button>
+          <button id="manager-chart" class="small-button">分析</button><button id="manager-convert" class="small-button">形式変換</button>
+          <button id="manager-open" class="small-button">フォルダを開く</button><button id="manager-delete" class="small-button danger-button">ごみ箱に移動</button>
+        </div>
+        <p id="manager-selected" class="processed-hours">0件選択中</p>
+        <div id="manager-preview" class="manager-preview" hidden><h3>更新予定</h3><div id="manager-plan-rows"></div><button id="manager-update" class="primary-button">更新を実行</button><button id="manager-plan-cancel" class="small-button">閉じる</button></div>
+        <div class="result-table manager-table"><table><thead><tr><th><input id="manager-all" type="checkbox" aria-label="表示中を全選択"></th><th>銘柄</th><th>時間足</th><th>形式</th><th>開始日</th><th>終了日</th><th>件数</th><th>容量</th><th>欠損</th><th>品質</th><th>更新状態</th><th>最終更新</th></tr></thead><tbody id="manager-rows"></tbody></table></div>
+      </section>
+    </section>
+    <section id="inspector-view" hidden>
+      <section class="panel"><h2>データ品質検証</h2><p id="inspector-empty">データ管理で保存済みデータを選び、品質再検証を実行するか、ダウンロード後の検証結果を表示してください。</p><button class="small-button" id="inspector-manager">データ管理へ</button></section>
+    <section id="quality-results" class="quality-results panel" hidden>
+      <h2>品質検証結果</h2>
+      <p id="audit-message"></p>
+      <div class="result-controls">
+        <button class="small-button report-button" id="open-report" disabled>レポートを開く</button>
+        <button class="small-button" id="open-folder" disabled>保存先を開く</button>
+        <button class="small-button" id="show-issues" aria-expanded="false" aria-controls="issue-list" disabled>異常の詳細</button>
+      </div>
+      <div class="result-table">
+        <table><thead><tr><th>通貨ペア</th><th>時間足</th><th>判定</th><th>データ充足率</th><th>ティック数</th><th>ローソク足数</th><th>欠損足</th><th>重複</th><th>異常</th><th>取得エラー</th><th>開始日</th><th>終了日</th></tr></thead><tbody id="result-rows"></tbody></table>
+      </div>
+      <div id="issue-list" hidden></div>
+    </section>
+    </section>
+    <section id="settings-view" class="panel" hidden>
+      <h2>既定の設定</h2>
+      <div class="analysis-fields">
+        <label>既定の保存先<input id="settings-root" readonly><button id="settings-select-root" class="small-button">参照</button></label>
+        <label>お気に入り銘柄（カンマ区切り）<input id="settings-favorites" placeholder="EURUSD,USDJPY"></label>
+        <label>時間足（分、カンマ区切り）<input id="settings-frames" value="15"></label>
+        <label>表示タイムゾーン<input id="settings-zone" value="UTC"></label>
+        <label>1pipの価格差（任意）<input id="settings-pip" type="number" min="0" step="any"></label>
+        <label>同時接続数<select id="settings-connections"><option value="1">1（取得先の制限を考慮）</option></select></label>
+        <label>通信リトライ回数<select id="settings-retries"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+      </div>
+      <fieldset class="quality-settings"><legend>保存・出力</legend><div class="extra-frames">
+        <label><input id="settings-raw" type="checkbox">生Tickを保存</label>
+        <label><input type="checkbox" name="settings-format" value="parquet">Parquet</label>
+        <label><input type="checkbox" name="settings-format" value="ohlcv_csv">OHLCV</label>
+        <label><input type="checkbox" name="settings-format" value="mt4_csv">MT4 CSV</label>
+        <label><input type="checkbox" name="settings-format" value="mt5_bar_csv">MT5 M1</label>
+        <label><input type="checkbox" name="settings-format" value="mt5_tick_csv">MT5 Tick</label>
+        <label><input type="checkbox" name="settings-format" value="standard_csv">標準CSV</label>
+        <label><input type="checkbox" name="settings-format" value="raw_tick_csv">生Tick CSV</label>
+      </div></fieldset>
+      <fieldset class="quality-settings"><legend>品質検証</legend><div class="extra-frames"><label><input id="settings-quality" type="checkbox" checked>品質検証する</label><label><input id="settings-report" type="checkbox" checked>HTMLレポート</label><label><input id="settings-auto" type="checkbox" checked>レポート自動表示</label></div></fieldset>
+      <button id="settings-save" class="primary-button">設定を保存して適用</button>
+      <p id="settings-message" role="status"></p>
+    </section>
+    <section class="panel" id="analysis-view" hidden>
+      <h2>価格・スプレッド分析</h2>
+      <button id="analysis-files" class="small-button">分析元ファイルを選択</button>
+      <p id="analysis-file-list" class="processed-hours">同一銘柄・時間足のCSVまたはParquetを選択してください。</p>
+      <div class="analysis-fields">
+        <label>開始日（UTC）<input id="analysis-from" type="date"></label>
+        <label>終了日（UTC）<input id="analysis-to" type="date"></label>
+        <label>比較開始日（任意）<input id="analysis-compare-from" type="date"></label>
+        <label>比較終了日（任意）<input id="analysis-compare-to" type="date"></label>
+        <label>銘柄（任意）<input id="analysis-symbol" placeholder="EURUSD"></label>
+        <label>表示タイムゾーン<input id="analysis-zone" value="UTC" placeholder="Asia/Tokyo"></label>
+        <label>スプレッド単位<select id="analysis-unit"><option value="pips">pips</option><option value="points">ポイント</option><option value="price">価格差</option></select></label>
+        <label>1単位の価格差（任意）<input id="analysis-unit-size" type="number" min="0" step="any"></label>
+        <label>集計単位<select id="analysis-group"><option value="all">全期間</option><option value="year">年</option><option value="month">月</option><option value="weekday">曜日</option><option value="hour">時間帯</option><option value="weekday_hour">曜日×時間帯</option><option value="custom">指定期間</option></select></label>
+        <label>超過閾値<input id="analysis-threshold" type="number" min="0" step="any" value="2"></label>
+        <label>時間加重の最大間隔（秒）<input id="analysis-gap" type="number" min="1" value="60"></label>
+      </div>
+      <div class="result-controls"><button id="analysis-start" class="primary-button">分析開始</button><button id="analysis-cancel" class="small-button" disabled>キャンセル</button></div>
+      <p id="analysis-message" role="status"></p>
+      <div id="analysis-results" hidden>
+        <h3>スプレッド統計</h3><p id="analysis-source"></p>
+        <div class="result-table"><table><thead><tr><th>期間</th><th>区分</th><th>件数</th><th>平均</th><th>中央値</th><th>最小</th><th>最大</th><th>標準偏差</th><th>P90</th><th>P95</th><th>P99</th><th>閾値超過件数</th><th>超過秒</th><th>時間加重平均</th><th>有効秒</th></tr></thead><tbody id="analysis-rows"></tbody></table></div>
+        <h3>チャート</h3>
+        <div class="result-controls">
+          <select id="analysis-chart"><option value="candle">ローソク足</option><option value="price">Bid / Ask</option><option value="spread">スプレッド</option><option value="volume">出来高</option><option value="histogram">スプレッド分布</option><option value="hour">時間帯</option><option value="weekday">曜日</option><option value="year">年</option><option value="weekday_hour">曜日×時間帯</option></select>
+          <label><input type="checkbox" id="chart-bid" checked> Bid</label><label><input type="checkbox" id="chart-ask" checked> Ask</label><label><input type="checkbox" id="chart-extremes" checked> 最大・最小</label>
+          <button id="chart-reset" class="small-button">全体表示</button>
+        </div>
+        <p id="chart-hover" class="processed-hours">ホイールで拡大・縮小、ドラッグで移動</p>
+        <canvas id="analysis-canvas" width="1800" height="720"></canvas>
+        <div class="result-controls" id="analysis-export"><button class="small-button" data-export="csv">CSV</button><button class="small-button" data-export="json">JSON</button><button class="small-button" data-export="png">PNG</button><button class="small-button" data-export="html">HTML</button></div>
+      </div>
     </section>
   </main>
 
+  <script src="theme.js"></script>
+  <script src="date-range.js"></script>
+  <script src="labels.js"></script>
+  <script src="inspector.js"></script>
+  <script src="converter.js"></script>
   <script src="renderer.js"></script>
+  <script src="tabs.js"></script>
+  <script src="analysis.js"></script>
+  <script src="manager.js"></script>
+  <script src="settings.js"></script>
 </body>
 </html>

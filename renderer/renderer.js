@@ -1,5 +1,6 @@
 const form =
   document.getElementById("download-form");
+const periodPreset = document.getElementById("period-preset");
 
 const fromDateInput =
   document.getElementById("from-date");
@@ -54,6 +55,83 @@ const logOutput =
   );
 
 initializeDates();
+periodPreset.addEventListener("change", () => {
+  if (periodPreset.value !== "custom") {
+    const range = recentRange(periodPreset.value);
+    fromDateInput.value = range.from;
+    toDateInput.value = range.to;
+  }
+  updateDateInputs(false);
+});
+updateSelectedCount();
+form.addEventListener("change", event => {
+  if (event.target.name === "instrument") updateSelectedCount();
+});
+
+function updateSelectedCount() {
+  document.getElementById("selected-count").textContent =
+    getSelectedInstruments().length + " / " + getInstrumentCheckboxes().length + " ペア選択中";
+  updateCapacityEstimate();
+}
+async function updateCapacityEstimate() {
+  const days = (Date.parse(toDateInput.value) - Date.parse(fromDateInput.value)) / 86400000 + 1;
+  if (!(days > 0)) return;
+  const raw = document.getElementById("save-raw-ticks").checked;
+  const factor = raw ? 15 : 8;
+  const estimate = days * getSelectedInstruments().length * factor / 1024;
+  let free = "";
+  if (outputDirectoryInput.value && window.electronAPI.storageInfo) {
+    try {
+      const info = await window.electronAPI.storageInfo();
+      if (info) free = " ｜ 空き容量：" + (info.freeBytes / 1073741824).toFixed(2) + " GiB";
+    } catch {}
+  }
+  document.getElementById("capacity-estimate").textContent = "保存容量の概算：" + estimate.toFixed(2) +
+    " GiB（取得済み区間・Tick密度で変動）" + free;
+}
+form.addEventListener("change", updateCapacityEstimate);
+
+function updateProgress(percent) {
+  progressBar.value = Math.max(0, Math.min(100, percent));
+  document.getElementById("progress-percent").textContent =
+    (Number.isInteger(progressBar.value) ? progressBar.value : progressBar.value.toFixed(2)) + "%";
+}
+
+function updateDateInputs(busy) {
+  periodPreset.disabled = busy;
+  fromDateInput.disabled = busy || periodPreset.value !== "custom";
+  toDateInput.disabled = busy || periodPreset.value !== "custom";
+}
+
+function updateEstimate(progress) {
+  const eta = document.getElementById("eta-text");
+  const count = document.getElementById("processed-hours");
+  if (Number.isFinite(progress.totalHours)) {
+    count.textContent = "処理済み時間区間 " + progress.completedHours.toLocaleString("ja-JP") +
+      " / " + progress.totalHours.toLocaleString("ja-JP");
+    if (Number.isFinite(progress.elapsedSeconds)) count.textContent += " ｜ 経過 " +
+      Math.floor(progress.elapsedSeconds / 60) + "分" + progress.elapsedSeconds % 60 + "秒";
+    if (Number.isFinite(progress.ticksPerSecond)) count.textContent += " ｜ 約 " +
+      progress.ticksPerSecond.toLocaleString("ja-JP") + " Tick/秒";
+    if (Number.isFinite(progress.reusedHours)) count.textContent += " ｜ 再利用 " +
+      progress.reusedHours.toLocaleString("ja-JP") + " ｜ 新規 " + progress.fetchedHours.toLocaleString("ja-JP");
+  }
+  if (["Completed", "Completed with Warnings", "Failed", "Canceled"].includes(progress.stage)) {
+    eta.textContent = progress.stage === "Canceled" || progress.stage === "Failed" ? "—" : "処理終了";
+  } else if (Number.isFinite(progress.estimatedCompletionAt)) {
+    const remaining = Math.max(0, Math.ceil((progress.estimatedCompletionAt - Date.now()) / 60000));
+    const days = Math.floor(remaining / 1440);
+    const hours = Math.floor(remaining % 1440 / 60);
+    const minutes = remaining % 60;
+    const duration = (days ? days + "日 " : "") + (hours ? hours + "時間 " : "") + minutes + "分";
+    const finish = new Date(progress.estimatedCompletionAt).toLocaleString("ja-JP",
+      { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+    eta.textContent = finish + "（残り約 " + duration + "）";
+  } else {
+    eta.textContent = progress.percent >= 99 || progress.completedHours === progress.totalHours ?
+      "最終処理中" : "計算中…";
+  }
+}
 
 /**
  * 保存先フォルダ選択
@@ -72,6 +150,7 @@ selectDirectoryButton.addEventListener(
 
       outputDirectoryInput.value =
         directory;
+      updateCapacityEstimate();
 
       addLog(
         `保存先を選択しました: ${directory}`
@@ -97,6 +176,7 @@ selectMajorButton.addEventListener(
       checkbox.checked =
         checkbox.dataset.major === "true";
     }
+    updateSelectedCount();
 
     addLog(
       "主要通貨ペアを選択しました。"
@@ -116,6 +196,7 @@ selectAllButton.addEventListener(
     for (const checkbox of checkboxes) {
       checkbox.checked = true;
     }
+    updateSelectedCount();
 
     addLog(
       "すべての通貨ペアを選択しました。"
@@ -135,6 +216,7 @@ clearAllButton.addEventListener(
     for (const checkbox of checkboxes) {
       checkbox.checked = false;
     }
+    updateSelectedCount();
 
     addLog(
       "通貨ペアの選択を解除しました。"
@@ -149,6 +231,11 @@ form.addEventListener(
   "submit",
   async (event) => {
     event.preventDefault();
+    if (periodPreset.value !== "custom") {
+      const range = recentRange(periodPreset.value);
+      fromDateInput.value = range.from;
+      toDateInput.value = range.to;
+    }
 
     const options = {
       instruments:
@@ -164,9 +251,22 @@ form.addEventListener(
         Number(
           timeframeSelect.value
         ),
+      timeframes: [...new Set([Number(timeframeSelect.value),
+        ...Array.from(document.querySelectorAll('input[name="extra-timeframe"]:checked'), input => Number(input.value)),
+        ...(document.getElementById("custom-minutes").value ? [Number(document.getElementById("custom-minutes").value)] : [])])],
+      generateCandles: document.getElementById("generate-candles").checked,
+      saveRawTicks: document.getElementById("save-raw-ticks").checked,
+      localOnly: document.getElementById("download-mode").value === "local",
+      outputFormats: selectedFormats("download-format"),
+      conversionOptions: conversionOptions(),
 
       outputDirectory:
         outputDirectoryInput.value,
+      qualityCheck: qualityCheck.checked,
+      generateReport: qualityCheck.checked && generateReport.checked,
+      autoOpenReport: qualityCheck.checked && generateReport.checked && autoReport.checked,
+      reportTheme: themeSelect.value,
+      force: document.getElementById("download-mode").value === "force",
     };
 
     const validationError =
@@ -180,8 +280,11 @@ form.addEventListener(
 
     setDownloadingState(true);
 
-    progressBar.value = 0;
+    updateProgress(0);
+    document.getElementById("eta-text").textContent = "計算中…";
+    document.getElementById("processed-hours").textContent = "";
     logOutput.textContent = "";
+    document.getElementById("quality-results").hidden = true;
 
     addLog(
       "ダウンロードを開始します。"
@@ -219,11 +322,12 @@ form.addEventListener(
       const result =
         response.result;
 
-      progressBar.value = 100;
-      setStatus("完了");
+      if (result.status !== "Canceled" && !result.stopReason) updateProgress(100);
+      setStatus([labelJa(result.status), result.stopReason].filter(Boolean).join(" ・ "));
+      showQualityResults(result);
 
       addLog(
-        "全ダウンロードが完了しました。"
+        [labelJa(result.status), result.stopReason].filter(Boolean).join(" ・ ")
       );
 
       addLog(
@@ -231,12 +335,17 @@ form.addEventListener(
       );
 
       addLog(
-        `合計Tick数: ${result.totalTickCount.toLocaleString()}`
+        `合計ティック数：${result.totalTickCount.toLocaleString()}`
       );
 
       addLog(
         `合計ローソク足数: ${result.totalCandleCount.toLocaleString()}`
       );
+      if (result.totalRawTickCount) addLog("生Tick保存数：" + result.totalRawTickCount.toLocaleString("ja-JP"));
+      if (result.conversion) {
+        addLog("追加出力：" + result.conversion.files.length + " ファイル");
+        for (const item of result.conversion.errors) addLog("変換：" + item.error);
+      }
 
       addLog(
         `保存ファイル数: ${result.totalFileCount}`
@@ -259,7 +368,7 @@ form.addEventListener(
           addLog(
             `${instrumentResult.symbol}: ` +
             `${instrumentResult.fileCount}ファイル, ` +
-            `${instrumentResult.tickCount.toLocaleString()} Tick, ` +
+            `${instrumentResult.tickCount.toLocaleString()} ティック、` +
             `${instrumentResult.candleCount.toLocaleString()} 足`
           );
 
@@ -297,6 +406,7 @@ form.addEventListener(
         }
       }
     } catch (error) {
+      document.getElementById("eta-text").textContent = "—";
       const message =
         getErrorMessage(error);
 
@@ -321,24 +431,14 @@ window.electronAPI
         typeof progress.percent ===
         "number"
       ) {
-        progressBar.value =
-          Math.max(
-            0,
-            Math.min(
-              100,
-              progress.percent
-            )
-          );
+        updateProgress(progress.percent);
+        updateEstimate(progress);
       }
 
       if (progress.message) {
-        setStatus(
-          progress.message
-        );
-
-        addLog(
-          progress.message
-        );
+        const message = [...new Set([labelJa(progress.stage), labelJa(progress.message)].filter(Boolean))].join(" ・ ");
+        setStatus(message);
+        addLog(message);
       }
     }
   );
@@ -373,29 +473,17 @@ function getInstrumentCheckboxes() {
  * 初期日付を昨日にする
  */
 function initializeDates() {
-  const today = new Date();
-
-  const yesterday =
-    new Date(today);
-
-  yesterday.setDate(
-    yesterday.getDate() - 1
-  );
-
-  const formatted =
-    formatLocalDate(yesterday);
-
-  fromDateInput.value =
-    formatted;
-
-  toDateInput.value =
-    formatted;
+  const range = recentRange("1d");
+  fromDateInput.value = range.from;
+  toDateInput.value = range.to;
 }
 
 /**
  * GUI入力値を検証
  */
 function validateForm(options) {
+  if (!options.generateCandles && !options.saveRawTicks) return "保存するデータを1つ以上選択してください。";
+  if (options.outputFormats.includes("mt5_tick_csv") && !options.saveRawTicks) return "MT5 Tickを出力する場合は生Tick保存を選択してください。";
   if (
     !Array.isArray(
       options.instruments
@@ -456,6 +544,9 @@ function validateForm(options) {
 function setDownloadingState(
   isDownloading
 ) {
+  updateQualitySettings(isDownloading);
+  document.getElementById("download-mode").disabled = isDownloading;
+  for (const element of document.querySelectorAll('#generate-candles,#save-raw-ticks,#custom-minutes,input[name="extra-timeframe"]')) element.disabled = isDownloading;
   downloadButton.disabled =
     isDownloading;
 
@@ -471,11 +562,7 @@ function setDownloadingState(
   clearAllButton.disabled =
     isDownloading;
 
-  fromDateInput.disabled =
-    isDownloading;
-
-  toDateInput.disabled =
-    isDownloading;
+  updateDateInputs(isDownloading);
 
   timeframeSelect.disabled =
     isDownloading;
@@ -506,28 +593,13 @@ function addLog(message) {
 
   logOutput.textContent +=
     `[${time}] ${message}\n`;
+  // Keep long multi-year jobs responsive; full audit findings are on disk.
+  if (logOutput.textContent.length > 50000) {
+    logOutput.textContent = logOutput.textContent.slice(-40000);
+  }
 
   logOutput.scrollTop =
     logOutput.scrollHeight;
-}
-
-function formatLocalDate(date) {
-  const year =
-    date.getFullYear();
-
-  const month =
-    String(
-      date.getMonth() + 1
-    ).padStart(2, "0");
-
-  const day =
-    String(
-      date.getDate()
-    ).padStart(2, "0");
-
-  return (
-    `${year}-${month}-${day}`
-  );
 }
 
 function getErrorMessage(error) {

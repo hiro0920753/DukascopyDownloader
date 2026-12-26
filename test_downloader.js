@@ -8,10 +8,11 @@ async function main() {
   try {
     const result = await downloadAndSave(
       {
-        instrument: "eurusd",
+        instruments: ["eurusd"],
         from: "2026-07-30",
         to: "2026-07-30",
         timeframeMinutes: 1,
+        qualityCheck: false,
         outputDirectory:
           path.join(__dirname, "output"),
       },
@@ -24,9 +25,11 @@ async function main() {
       }
     );
 
+    if (result.totalFileCount === 0) throw new Error("No live data was saved");
     console.log("完了:", result);
   } catch (error) {
     console.error("失敗:", error);
+    process.exitCode = 1;
   }
 }
 

@@ -53,28 +53,20 @@ function aggregateTicks(
     );
   }
 
-  const timeframeMs =
-    timeframeMinutes * 60 * 1000;
+  const accumulator = createCandleAccumulator(timeframeMinutes);
+  accumulator.add(ticks);
+  return accumulator.finish();
+}
 
-  /*
-   * Dukascopyから返されたTickを、
-   * 集約処理で使う共通形式へ変換する。
-   */
-  const validTicks = ticks
-    .map(normalizeTick)
-    .filter((tick) => tick !== null)
-    .sort(
-      (a, b) =>
-        a.timestamp - b.timestamp
-    );
-
-  if (validTicks.length === 0) {
-    return [];
-  }
-
+// First/last timestamps reproduce the previous stable timestamp sort even
+// when chunks arrive out of order. Only bars are retained between chunks.
+function createCandleAccumulator(timeframeMinutes, bucketStart) {
+  const timeframeMs = timeframeMinutes * 60000;
   const candleMap = new Map();
-
-  for (const tick of validTicks) {
+  function add(ticks) {
+  for (const raw of ticks) {
+    const tick = normalizeTick(raw);
+    if (!tick) continue;
     /*
      * バー開始時刻を算出する。
      *
@@ -86,10 +78,8 @@ function aggregateTicks(
      * 10:05:00 ～ 10:09:59
      *     → 10:05:00
      */
-    const candleStart =
-      Math.floor(
-        tick.timestamp / timeframeMs
-      ) * timeframeMs;
+    const candleStart = bucketStart ? bucketStart(tick.timestamp) :
+      Math.floor(tick.timestamp / timeframeMs) * timeframeMs;
 
     let candle =
       candleMap.get(candleStart);
@@ -106,8 +96,8 @@ function aggregateTicks(
 
         firstBid: tick.bid,
         firstAsk: tick.ask,
-        firstTickTime:
-          tick.timestamp,
+        firstTickTime: tick.timestamp,
+        lastTickTime: tick.timestamp,
 
         open: tick.bid,
         high: tick.bid,
@@ -140,12 +130,22 @@ function aggregateTicks(
         tick.bid
       );
 
-    candle.close =
-      tick.bid;
+    if (tick.timestamp < candle.firstTickTime) {
+      candle.firstTickTime = tick.timestamp;
+      candle.firstBid = tick.bid;
+      candle.firstAsk = tick.ask;
+      candle.open = tick.bid;
+    }
+    if (tick.timestamp >= candle.lastTickTime) {
+      candle.lastTickTime = tick.timestamp;
+      candle.close = tick.bid;
+    }
 
     candle.tickVolume += 1;
   }
 
+  }
+  function finish() {
   return Array.from(
     candleMap.values()
   )
@@ -204,6 +204,8 @@ function aggregateTicks(
           4
         )
     }));
+  }
+  return { add, finish };
 }
 
 /**
@@ -260,6 +262,7 @@ function normalizeTick(tick) {
 module.exports = {
   aggregateTicks,
   normalizeTick,
+  createCandleAccumulator,
 };
 
 function roundPrice(

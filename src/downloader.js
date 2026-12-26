@@ -4,13 +4,11 @@ const fs =
 const path =
   require("node:path");
 
-const {
-  getHistoricalRates,
-} = require("dukascopy-node");
-
-const {
-  aggregateTicks,
-} = require("./candle");
+const { hourMs } = require("./inspector/marketCalendar");
+const { HistoryStore, checkpointedSource } = require("./core/storage/history");
+const { publishCandles, parseStandardCsv } = require("./core/storage/publish");
+const { publishRaw, importLocalRaw } = require("./core/storage/raw");
+const { instrumentMetaData } = require("dukascopy-node");
 
 /**
  * 複数通貨ペアについて、
@@ -35,377 +33,243 @@ const {
  * OHLC:
  *   各バー内のBid価格。
  */
-async function downloadAndSave(
-  options,
-  onProgress = () => {}
-) {
+async function downloadAndSave(options, onProgress = () => {}, dependencies = {}) {
   validateOptions(options);
-
-  const instruments =
-    normalizeInstruments(
-      options.instruments
-    );
-
-  if (instruments.length === 0) {
-    throw new Error(
-      "有効な通貨ペアがありません。"
-    );
-  }
-
-  const fromDate =
-    parseUtcDate(
-      options.from
-    );
-
-  const toDateInclusive =
-    parseUtcDate(
-      options.to
-    );
-
-  if (
-    fromDate >
-    toDateInclusive
-  ) {
-    throw new Error(
-      "開始日は終了日以前にしてください。"
-    );
-  }
-
-  /*
-   * GUIの終了日を含めるため、
-   * 内部では翌日00:00 UTCを終了点とする。
-   */
-  const toDateExclusive =
-    addUtcDays(
-      toDateInclusive,
-      1
-    );
-
-  const periods =
-    createMonthlyPeriods(
-      fromDate,
-      toDateExclusive
-    );
-
-  const timeframeDirectoryName =
-    createTimeframeName(
-      options.timeframeMinutes
-    );
-
-  const totalJobs =
-    instruments.length *
-    periods.length;
-
-  let completedJobs = 0;
-
-  let totalTickCount = 0;
-  let totalCandleCount = 0;
-  let totalFileCount = 0;
-
-  const instrumentResults = [];
-  const failedInstruments = [];
-
-  await fs.mkdir(
-    options.outputDirectory,
-    {
-      recursive: true,
-    }
-  );
-
-  /*
-   * 通貨ペアごとに順次処理する。
-   *
-   * 並列処理にしない理由:
-   * ・Dukascopyサーバーへの過剰アクセスを避ける
-   * ・メモリ使用量を抑える
-   * ・失敗箇所を追跡しやすくする
-   */
-  for (
-    const instrument
-    of instruments
-  ) {
-    const symbol =
-      instrument.toUpperCase();
-
-    const symbolDirectory =
-      path.join(
-        options.outputDirectory,
-        symbol,
-        timeframeDirectoryName
-      );
-
-    await fs.mkdir(
-      symbolDirectory,
-      {
-        recursive: true,
-      }
-    );
-
-    const instrumentResult = {
-      instrument,
-      symbol,
-
-      outputDirectory:
-        symbolDirectory,
-
-      tickCount: 0,
-      candleCount: 0,
-      fileCount: 0,
-
-      outputFiles: [],
-      skippedPeriods: [],
-      failedPeriods: [],
-    };
-
-    /*
-     * 月ごとに順次取得する。
-     */
-    for (
-      const period
-      of periods
-    ) {
-      const periodLabel =
-        createPeriodLabel(
-          period.from
-        );
-
-      onProgress({
-        percent:
-          calculateProgress(
-            completedJobs,
-            totalJobs
-          ),
-
-        message:
-          `[${symbol}] ` +
-          `${periodLabel}を取得中 ` +
-          `(${completedJobs + 1}/${totalJobs})`,
-      });
-
-      try {
-        let ticks =
-          await downloadTicks({
-            instrument,
-
-            fromDate:
-              period.from,
-
-            toDate:
-              period.to,
-          });
-
-        if (
-          !Array.isArray(ticks) ||
-          ticks.length === 0
-        ) {
-          instrumentResult
-            .skippedPeriods
-            .push(periodLabel);
-
-          completedJobs += 1;
-
-          onProgress({
-            percent:
-              calculateProgress(
-                completedJobs,
-                totalJobs
-              ),
-
-            message:
-              `[${symbol}] ` +
-              `${periodLabel}: データなし`,
-          });
-
-          continue;
+  const store = new HistoryStore(options.outputDirectory);
+  let job;
+  try {
+    const settings = { ...options, outputDirectory: store.root };
+    job = store.startJob(settings);
+    const result = await runDownload(settings, onProgress, dependencies, store);
+    if (settings.outputFormats?.length && result.status !== "Canceled") {
+      const { convertFiles } = require("./core/converter/convert");
+      const files = result.instrumentResults.flatMap(item => item.outputFiles);
+      if (files.length) {
+        try {
+          result.conversion = await convertFiles({ ...settings, ...settings.conversionOptions, files,
+            formats: settings.outputFormats, outputDirectory: store.root }, onProgress, dependencies.signal, store);
+          if (result.conversion.errors.length && result.status === "Completed") result.status = "Completed with Warnings";
+        } catch (error) {
+          result.conversion = { files: [], errors: [{ error: getErrorMessage(error) }] };
+          if (dependencies.signal?.aborted) result.status = "Canceled";
+          else if (result.status === "Completed") result.status = "Completed with Warnings";
         }
-
-        const tickCount =
-          ticks.length;
-
-        /*
-         * TickからOHLCと、
-         * 各バー開始後最初のBid/Askを生成する。
-         */
-        const candles =
-          aggregateTicks(
-            ticks,
-            options.timeframeMinutes
-          );
-
-        /*
-         * Tick配列への参照を外す。
-         * 実際のメモリ解放はGCが行う。
-         */
-        ticks = null;
-
-        if (
-          candles.length === 0
-        ) {
-          instrumentResult
-            .skippedPeriods
-            .push(periodLabel);
-
-          completedJobs += 1;
-
-          onProgress({
-            percent:
-              calculateProgress(
-                completedJobs,
-                totalJobs
-              ),
-
-            message:
-              `[${symbol}] ` +
-              `${periodLabel}: ` +
-              "ローソク足を生成できませんでした",
-          });
-
-          continue;
-        }
-
-        /*
-         * CSV名はTradingSimとMT5 Downloaderへ
-         * 合わせてYYYY_MM.csvとする。
-         */
-        const fileName =
-          createMonthlyFileName(
-            period.from
-          );
-
-        const outputPath =
-          path.join(
-            symbolDirectory,
-            fileName
-          );
-
-        const csv =
-          createCsv(candles);
-
-        await fs.writeFile(
-          outputPath,
-          csv,
-          "utf8"
-        );
-
-        instrumentResult.tickCount +=
-          tickCount;
-
-        instrumentResult.candleCount +=
-          candles.length;
-
-        instrumentResult.fileCount += 1;
-
-        instrumentResult
-          .outputFiles
-          .push(outputPath);
-
-        totalTickCount +=
-          tickCount;
-
-        totalCandleCount +=
-          candles.length;
-
-        totalFileCount += 1;
-
-        completedJobs += 1;
-
-        onProgress({
-          percent:
-            calculateProgress(
-              completedJobs,
-              totalJobs
-            ),
-
-          message:
-            `[${symbol}] ` +
-            `${periodLabel}: ` +
-            `${tickCount.toLocaleString()} Tick → ` +
-            `${candles.length.toLocaleString()} 足保存`,
-        });
-      } catch (error) {
-        const message =
-          getErrorMessage(error);
-
-        instrumentResult
-          .failedPeriods
-          .push({
-            period:
-              periodLabel,
-
-            error:
-              message,
-          });
-
-        completedJobs += 1;
-
-        onProgress({
-          percent:
-            calculateProgress(
-              completedJobs,
-              totalJobs
-            ),
-
-          message:
-            `[${symbol}] ` +
-            `${periodLabel}の取得失敗: ` +
-            message,
-        });
       }
     }
+    store.jobState(job, result.status === "Canceled" ? "INTERRUPTED" :
+      result.status === "Failed" ? "FAILED" : "COMPLETE", result.stopReason || null);
+    result.historyWarning = store.recovery;
+    return result;
+  } catch (error) {
+    if (job) store.jobState(job, "FAILED", getErrorMessage(error));
+    throw error;
+  } finally { store.close(); }
+}
 
-    /*
-     * 1ファイルも保存できなかった通貨ペアは
-     * failedInstrumentsへ入れる。
-     */
-    if (
-      instrumentResult.fileCount === 0
-    ) {
-      failedInstruments.push({
-        instrument,
-        symbol,
-
-        error:
-          "保存できるデータがありませんでした。",
-      });
-    } else {
-      instrumentResults.push(
-        instrumentResult
-      );
-    }
-  }
-
-  if (
-    totalFileCount === 0
-  ) {
-    throw new Error(
-      "すべての通貨ペアで保存できるデータがありませんでした。"
-    );
-  }
-
-  onProgress({
-    percent: 100,
-
-    message:
-      `${instruments.length}通貨ペアの処理が完了しました。`,
-  });
-
-  return {
-    outputDirectory:
-      options.outputDirectory,
-
-    requestedInstrumentCount:
-      instruments.length,
-
-    instrumentCount:
-      instrumentResults.length,
-
-    totalTickCount,
-    totalCandleCount,
-    totalFileCount,
-
-    instrumentResults,
-    failedInstruments,
+async function runDownload(options, onProgress, dependencies, store) {
+  const instruments = normalizeInstruments(options.instruments);
+  const from = parseUtcDate(options.from);
+  const to = addUtcDays(parseUtcDate(options.to), 1);
+  if (from >= to) throw new Error("開始日は終了日以前にしてください。");
+  const periods = createMonthlyPeriods(from, to);
+  const frames = options.generateCandles === false ? [] :
+    [...new Set(options.timeframes?.length ? options.timeframes : [options.timeframeMinutes])];
+  const auditFrames = frames.length ? frames : [1];
+  const frameLabel = minutes => frames.length ? createTimeframeName(minutes) : "TICK";
+  const { createCandleAccumulator } = require("./candle");
+  const { SymbolAudit } = require("./inspector/audit");
+  const { AuditReport } = require("./inspector/report");
+  const retries = Number.isSafeInteger(options.retries) ? Math.min(4,Math.max(0,options.retries)) : 2;
+  const source = dependencies.fetchTickBatches || ((instrument,from,to,signal,fetcher,onWait,pause) =>
+    require("./inspector/source").fetchTickBatches(instrument,from,to,signal,fetcher,onWait,pause,retries));
+  const signal = dependencies.signal, pause = dependencies.pause;
+  const results = [], audits = [], failedInstruments = [];
+  let report, reportError, auditError, stopReason, canceled = false;
+  const totalHours = instruments.length * (+to - +from) / hourMs;
+  const startedAt = Date.now();
+  let completedHours = 0, periodHours = 0, lastProgressAt = 0;
+  let totalTickCount = 0, totalCandleCount = 0, totalFileCount = 0, reusedHours = 0, fetchedHours = 0;
+  const progress = (stage, message) => {
+    const now = Date.now(), done = Math.min(totalHours, completedHours + periodHours);
+    const remainingMs = done > 0 && done < totalHours ? (now - startedAt) / done * (totalHours - done) : null;
+    lastProgressAt = now;
+    onProgress({ stage, message, percent: Math.min(99, done / totalHours * 100),
+      completedHours: Math.floor(done), totalHours, reusedHours, fetchedHours,
+      elapsedSeconds: Math.floor((now - startedAt) / 1000), ticksPerSecond: Math.round(totalTickCount / Math.max(1, (now - startedAt) / 1000)),
+      estimatedCompletionAt: remainingMs === null ? null : now + remainingMs });
   };
+  if (options.qualityCheck !== false) {
+    try { report = new (dependencies.Report || AuditReport)(options); }
+    catch (error) { reportError = getErrorMessage(error); }
+  }
+  const writeIssue = issue => {
+    if (report && !reportError) {
+      try { report.writeIssue(issue); } catch (error) { reportError = getErrorMessage(error); }
+    }
+  };
+  for (const instrument of instruments) {
+    if (signal?.aborted) { canceled = true; break; }
+    if (stopReason) break;
+    const symbol = instrument.toUpperCase();
+    const outputDirectory = path.join(options.outputDirectory, symbol, frameLabel(auditFrames[0]));
+    const result = { instrument, symbol, outputDirectory, tickCount: 0, candleCount: 0, rawTickCount: 0,
+      fileCount: 0, outputFiles: [], skippedPeriods: [], failedPeriods: [] };
+    const auditMap = new Map();
+    if (options.qualityCheck !== false) for (const minutes of auditFrames) {
+      auditMap.set(minutes, new SymbolAudit({ symbol, timeframe: frameLabel(minutes), from, to, timeframeMinutes: minutes }, writeIssue));
+    }
+    function auditAll(method, ...args) {
+      for (const [minutes, audit] of auditMap) {
+        try { audit[method](...args); } catch (error) { auditError = getErrorMessage(error); auditMap.delete(minutes); }
+      }
+    }
+    function addFile(published) {
+      if (published && !result.outputFiles.includes(published.path)) {
+        result.outputFiles.push(published.path); result.fileCount++; totalFileCount++;
+      }
+    }
+    for (const period of periods) {
+      if (stopReason) break;
+      periodHours = 0;
+      const durationHours = (+period.to - +period.from) / hourMs;
+      const label = createPeriodLabel(period.from);
+      const accumulators = new Map(auditFrames.map(minutes => [minutes, createCandleAccumulator(minutes)]));
+      try {
+        signal?.throwIfAborted();
+        if (options.localOnly || (options.saveRawTicks && !options.force)) await importLocalRaw(store, symbol, period, signal);
+        progress("Downloading", symbol + " " + label);
+        let lastDay = "";
+        try {
+          for await (const batch of checkpointedSource(store, source, instrument, period.from, period.to, signal,
+            message => progress("Downloading", message), pause, options.force === true, options.localOnly === true)) {
+            if (batch.cached && !batch.missing) reusedHours++;
+            else if (!batch.cached) fetchedHours++;
+            signal?.throwIfAborted();
+            const day = new Date(batch.from).toISOString().slice(0, 10);
+            if (day !== lastDay) {
+              progress("Downloading", symbol + " " + day);
+              if (auditMap.size) progress("Validating Ticks", symbol + " " + day);
+              lastDay = day;
+            }
+            auditAll("recordBatch", batch);
+            if (["communication_error", "download_failed", "decode_failed", "local_missing"].includes(batch.category)) {
+              result.failedPeriods.push({ period: new Date(batch.from).toISOString(), error: batch.category + ": " + (batch.detail || "") });
+            }
+            const ticks = batch.category === "decode_failed" ? [] :
+              batch.ticks.filter(tick => tick.timestamp >= +period.from && tick.timestamp < +period.to);
+            result.tickCount += ticks.length; totalTickCount += ticks.length;
+            for (const accumulator of accumulators.values()) accumulator.add(ticks);
+            periodHours = Math.max(periodHours, Math.min(durationHours, (+batch.to - +period.from) / hourMs));
+            if (Date.now() - lastProgressAt >= 500) progress();
+          }
+        } catch (error) {
+          if (error.code !== "SOURCE_BLOCKED") throw error;
+          stopReason = getErrorMessage(error);
+          result.failedPeriods.push({ period: label, error: stopReason });
+        }
+        signal?.throwIfAborted();
+        progress("Aggregating", symbol + " " + label);
+        let publishedAny = false;
+        for (const [minutes, accumulator] of accumulators) {
+          const candles = accumulator.finish();
+          const label = frameLabel(minutes);
+          const ordinary = 1440 % minutes === 0;
+          if (frames.includes(minutes)) {
+            const published = publishCandles(store, symbol, label, minutes, period, candles, options.force === true, dependencies.storage);
+            if (published) { addFile(published); publishedAny = true; }
+            if (ordinary) { result.candleCount += candles.length; totalCandleCount += candles.length; }
+          }
+          if (ordinary || !frames.includes(minutes)) {
+            const output = path.join(options.outputDirectory, symbol, label, createMonthlyFileName(period.from));
+            auditMap.get(minutes)?.recordCandles(candles, output);
+          }
+        }
+        if (options.saveRawTicks) {
+          const published = publishRaw(store, symbol, period, options.force === true);
+          if (published) { addFile(published); result.rawTickCount += published.count; publishedAny = true; }
+        }
+        if (!publishedAny) result.skippedPeriods.push(label);
+      } catch (error) {
+        if (signal?.aborted) { canceled = true; break; }
+        const message = getErrorMessage(error);
+        if (error.code === "ENOSPC" || error.errcode === 13 || /空き容量が不足/.test(message)) stopReason = "保存先の空き容量が不足しています。";
+        result.failedPeriods.push({ period: label, error: message });
+        auditAll("issue", +period.from, "ERROR", "download_failed", message, outputDirectory);
+        for (const audit of auditMap.values()) audit.downloadErrors++;
+      } finally {
+        completedHours += canceled || stopReason ? periodHours : durationHours;
+        periodHours = 0;
+        progress();
+      }
+    }
+    // Non-divisors of a UTC day may start in a previous calendar month.
+    // Rebuild those boundary bars only after all requested hours are available.
+    if (!canceled) for (const minutes of frames.filter(value => 1440 % value !== 0)) {
+      const step = minutes * 60000, gridStart = Math.floor(+from / step) * step;
+      for (const period of createMonthlyPeriods(new Date(gridStart), to)) {
+        try {
+          const published = publishCandles(store, symbol, frameLabel(minutes), minutes, period, [], options.force === true, dependencies.storage);
+          if (!published) continue;
+          addFile(published);
+          const candles = parseStandardCsv(await fs.readFile(published.path, "utf8"))
+            .filter(row => row.time * 1000 >= gridStart && row.time * 1000 < +to);
+          result.candleCount += candles.length; totalCandleCount += candles.length;
+          auditMap.get(minutes)?.recordCandles(candles, published.path);
+        } catch (error) { result.failedPeriods.push({ period: createPeriodLabel(period.from), error: getErrorMessage(error) }); }
+      }
+    }
+    const intervals = store.intervals(symbol, +from, +to).completed;
+    const completeHours = intervals.reduce((count, interval) => count + (interval[1] - interval[0]) / hourMs, 0);
+    if (result.fileCount || (!result.failedPeriods.length && completeHours === (+to - +from) / hourMs)) results.push(result);
+    else failedInstruments.push({ instrument, symbol, error: "保存できるデータがありませんでした。" });
+    if (!canceled) for (const [minutes, audit] of auditMap) {
+      try {
+        progress("Validating Candles", symbol + " ・ " + frameLabel(minutes));
+        const summary = await audit.finish(signal);
+        audits.push(summary);
+        for (const file of result.outputFiles) {
+          const relative = path.relative(store.root, file).split(path.sep).join("/");
+          const entry = store.file(relative);
+          if (entry?.timeframe !== frameLabel(minutes)) continue;
+          const entirelyAudited = entry.download_status === "COMPLETE" && entry.actual_start >= +from && entry.actual_end < +to;
+          store.setQuality(relative, entirelyAudited ? summary.status : "UNKNOWN");
+        }
+      } catch (error) {
+        if (signal?.aborted) canceled = true;
+        else auditError = getErrorMessage(error);
+      }
+    }
+    if (canceled || stopReason) break;
+  }
+  const failures = failedInstruments.length || results.some(result => result.failedPeriods.length);
+  const downloadStatus = canceled ? "Canceled" : !results.length ? "Failed" : failures ? "Completed with Warnings" : "Completed";
+  let reportResult;
+  if (report) {
+    try {
+      if (!reportError) {
+        progress("Generating Report", "Quality reports");
+        reportResult = report.finish(audits, downloadStatus, canceled ? "canceled" : auditError || stopReason ? "failed" : "completed");
+      } else report.close();
+    } catch (error) { reportError = getErrorMessage(error); }
+  }
+  const status = downloadStatus === "Completed" && (reportError || auditError || audits.some(a => a.status !== "OK")) ?
+    "Completed with Warnings" : downloadStatus;
+  const qualityResults = instruments.flatMap(instrument => auditFrames.map(minutes => {
+    const symbol = instrument.toUpperCase(), timeframe = frameLabel(minutes);
+    const audit = audits.find(a => a.symbol === symbol && a.timeframe === timeframe);
+    if (!audit) return { symbol, timeframe, start_date: options.from, end_date: options.to, status: "UNKNOWN" };
+    const { days, issue_samples, ...summary } = audit;
+    const sample = ["ERROR", "WARNING", "INFO"].flatMap(level => issue_samples.filter(issue => issue.severity === level).slice(0, 50));
+    return { ...summary, issue_samples: sample };
+  }));
+  onProgress({ percent: canceled || stopReason ? completedHours / totalHours * 100 : 100, stage: status,
+    message: stopReason || status, estimatedCompletionAt: null, completedHours: Math.floor(completedHours), totalHours,
+    reusedHours, fetchedHours, elapsedSeconds: Math.floor((Date.now() - startedAt) / 1000) });
+  return { outputDirectory: options.outputDirectory, requestedInstrumentCount: instruments.length,
+    instrumentCount: results.length, totalTickCount, totalCandleCount, totalFileCount,
+    totalRawTickCount: results.reduce((sum, result) => sum + result.rawTickCount, 0),
+    instrumentResults: results, failedInstruments, status, downloadStatus, qualityResults, reusedHours, fetchedHours,
+    reportPath: reportResult?.reportPath, reportDirectory: reportResult?.directory, reportError, auditError, stopReason };
 }
 
 /**
@@ -417,31 +281,15 @@ async function downloadTicks({
   toDate,
 }) {
   try {
-    const result =
-      await getHistoricalRates({
-        instrument,
-
-        dates: {
-          from:
-            fromDate,
-
-          to:
-            toDate,
-        },
-
-        timeframe:
-          "tick",
-
-        format:
-          "json",
-      });
-
-    if (
-      !Array.isArray(result)
-    ) {
-      throw new Error(
-        "Dukascopyから想定外の形式が返されました。"
-      );
+    const { fetchTickBatches } = require("./inspector/source");
+    const result = [];
+    for await (const batch of fetchTickBatches(instrument.toLowerCase(), fromDate, toDate)) {
+      if (["communication_error", "download_failed", "decode_failed"].includes(batch.category)) {
+        throw new Error(batch.detail || batch.category);
+      }
+      for (const tick of batch.ticks) {
+        if (tick.timestamp >= +fromDate && tick.timestamp < +toDate) result.push(tick);
+      }
     }
 
     return result;
@@ -801,23 +649,6 @@ function escapeCsvValue(
 }
 
 /**
- * 進捗率を計算する。
- */
-function calculateProgress(
-  completed,
-  total
-) {
-  if (total <= 0) {
-    return 0;
-  }
-
-  return Math.floor(
-    (completed / total) *
-    100
-  );
-}
-
-/**
  * GUIから渡された設定を検証する。
  */
 function validateOptions(
@@ -845,9 +676,9 @@ function validateOptions(
     of options.instruments
   ) {
     if (
-      typeof instrument !==
-        "string" ||
-      instrument.trim() === ""
+      typeof instrument !== "string" ||
+      !/^[a-z0-9_-]+$/i.test(instrument.trim()) ||
+      !Object.hasOwn(instrumentMetaData, instrument.trim().toLowerCase())
     ) {
       throw new Error(
         "不正な通貨ペアが含まれています。"
@@ -886,11 +717,17 @@ function validateOptions(
     );
   }
 
+  if (options.timeframes !== undefined && (!Array.isArray(options.timeframes) ||
+      options.timeframes.some(value => !Number.isSafeInteger(value) || value <= 0 || value > 525600))) {
+    throw new Error("追加時間足が不正です。");
+  }
+  if (options.generateCandles === false && options.saveRawTicks !== true) throw new Error("出力形式を選択してください。");
+
   if (
     typeof options.outputDirectory !==
       "string" ||
-    options.outputDirectory
-      .trim() === ""
+    !path.isAbsolute(options.outputDirectory) ||
+    options.outputDirectory.includes("\0")
   ) {
     throw new Error(
       "保存先を選択してください。"
