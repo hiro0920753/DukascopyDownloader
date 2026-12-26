@@ -12,4 +12,13 @@ Windows 10 / 11（64ビット）対応。Dukascopyのヒストリカルデータ
 
 [記事](https://note.com/hiro_dev/n/n5bd5a83f150f) の手順どおり **Code → Download ZIP** を選んでも初版を入手できます。ZIPを「すべて展開」し、フォルダ内の **Dukascopy Downloader-1.0.0-x64.exe** をダブルクリックしてください。上の旧版リンクから保存した場合も同じ内容です。
 
-旧版ではデータを取得できない場合があります。通常はページ上部の **v2.0.0** をお使いください。アプリのソースコードは現在公開していません。
+旧版ではデータを取得できない場合があります。通常はページ上部の **v2.0.0** をお使いください。
+
+## ソースコード（MIT）
+
+| 対応する配布版 | コードを見る | ソース一式 |
+| --- | --- | --- |
+| v2.0.0 | [ver2.0](https://github.com/hiro0920753/DukascopyDownloader/tree/ver2.0) | [ZIPを保存](https://github.com/hiro0920753/DukascopyDownloader/archive/refs/tags/ver2.0.zip) |
+| v1.0.0 | [ver1.0](https://github.com/hiro0920753/DukascopyDownloader/tree/ver1.0) | [ZIPを保存](https://github.com/hiro0920753/DukascopyDownloader/archive/refs/tags/ver1.0.zip) |
+
+ビルド手順は各タグのREADMEにあります。Releasesの「Source code」は配布用のタグから自動生成されるため、アプリの開発には上記のリンクをお使いください。
