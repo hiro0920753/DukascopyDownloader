@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="
+      default-src 'self';
+      script-src 'self';
+      style-src 'self';
+    "
+  >
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
+
+  <title>Dukascopy Downloader</title>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <main class="container">
+    <h1>Dukascopy Downloader</h1>
+
+    <p class="description">
+      DukascopyのTickデータを取得し、任意の分足CSVへ変換します。
+    </p>
+
+    <form id="download-form">
+
+      <!-- 通貨ペア選択 -->
+      <fieldset class="instrument-fieldset">
+        <legend>通貨ペア</legend>
+
+        <div class="instrument-actions">
+          <button
+            id="select-major-button"
+            type="button"
+            class="small-button"
+          >
+            主要通貨を選択
+          </button>
+
+          <button
+            id="select-all-button"
+            type="button"
+            class="small-button"
+          >
+            すべて選択
+          </button>
+
+          <button
+            id="clear-all-button"
+            type="button"
+            class="small-button"
+          >
+            選択解除
+          </button>
+        </div>
+
+        <h2 class="instrument-group-title">
+          主要通貨ペア
+        </h2>
+
+        <div class="instrument-grid">
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="eurusd"
+              data-major="true"
+              checked
+            >
+            EUR/USD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="usdjpy"
+              data-major="true"
+            >
+            USD/JPY
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="gbpusd"
+              data-major="true"
+            >
+            GBP/USD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="audusd"
+              data-major="true"
+            >
+            AUD/USD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="usdcad"
+              data-major="true"
+            >
+            USD/CAD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="usdchf"
+              data-major="true"
+            >
+            USD/CHF
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="nzdusd"
+              data-major="true"
+            >
+            NZD/USD
+          </label>
+        </div>
+
+        <h2 class="instrument-group-title">
+          円クロス
+        </h2>
+
+        <div class="instrument-grid">
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="eurjpy"
+            >
+            EUR/JPY
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="gbpjpy"
+            >
+            GBP/JPY
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="audjpy"
+            >
+            AUD/JPY
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="nzdjpy"
+            >
+            NZD/JPY
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="cadjpy"
+            >
+            CAD/JPY
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="chfjpy"
+            >
+            CHF/JPY
+          </label>
+        </div>
+
+        <h2 class="instrument-group-title">
+          ユーロクロス
+        </h2>
+
+        <div class="instrument-grid">
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="eurgbp"
+            >
+            EUR/GBP
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="euraud"
+            >
+            EUR/AUD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="eurcad"
+            >
+            EUR/CAD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="eurchf"
+            >
+            EUR/CHF
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="eurnzd"
+            >
+            EUR/NZD
+          </label>
+        </div>
+
+        <h2 class="instrument-group-title">
+          ポンドクロス
+        </h2>
+
+        <div class="instrument-grid">
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="gbpaud"
+            >
+            GBP/AUD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="gbpcad"
+            >
+            GBP/CAD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="gbpchf"
+            >
+            GBP/CHF
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="gbpnzd"
+            >
+            GBP/NZD
+          </label>
+        </div>
+
+        <h2 class="instrument-group-title">
+          その他
+        </h2>
+
+        <div class="instrument-grid">
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="audcad"
+            >
+            AUD/CAD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="audchf"
+            >
+            AUD/CHF
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="audnzd"
+            >
+            AUD/NZD
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="cadchf"
+            >
+            CAD/CHF
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="nzdchf"
+            >
+            NZD/CHF
+          </label>
+
+          <label class="instrument-item">
+            <input
+              type="checkbox"
+              name="instrument"
+              value="nzdcad"
+            >
+            NZD/CAD
+          </label>
+        </div>
+      </fieldset>
+
+      <!-- 日付 -->
+      <div class="date-row">
+        <div class="field">
+          <label for="from-date">
+            開始日
+          </label>
+
+          <input
+            id="from-date"
+            type="date"
+            required
+          >
+        </div>
+
+        <div class="field">
+          <label for="to-date">
+            終了日
+          </label>
+
+          <input
+            id="to-date"
+            type="date"
+            required
+          >
+        </div>
+      </div>
+
+      <!-- 時間足 -->
+      <div class="field">
+        <label for="timeframe">
+          時間足
+        </label>
+
+        <select id="timeframe">
+          <option value="1">
+            1分足
+          </option>
+
+          <option value="5">
+            5分足
+          </option>
+
+          <option value="15">
+            15分足
+          </option>
+
+          <option value="30">
+            30分足
+          </option>
+
+          <option value="60">
+            1時間足
+          </option>
+
+          <option value="240">
+            4時間足
+          </option>
+        </select>
+      </div>
+
+      <!-- 保存先 -->
+      <div class="field">
+        <label for="output-directory">
+          保存先
+        </label>
+
+        <div class="directory-row">
+          <input
+            id="output-directory"
+            type="text"
+            readonly
+            placeholder="保存フォルダを選択してください"
+          >
+
+          <button
+            id="select-directory-button"
+            type="button"
+            class="secondary-button"
+          >
+            参照
+          </button>
+        </div>
+      </div>
+
+      <!-- 実行 -->
+      <button
+        id="download-button"
+        type="submit"
+        class="primary-button"
+      >
+        ダウンロード開始
+      </button>
+    </form>
+
+    <!-- 進捗 -->
+    <section class="progress-section">
+      <progress
+        id="progress-bar"
+        value="0"
+        max="100"
+      ></progress>
+
+      <p id="status-text">
+        待機中
+      </p>
+    </section>
+
+    <!-- ログ -->
+    <section class="log-section">
+      <h2>ログ</h2>
+
+      <pre id="log-output"></pre>
+    </section>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f5f6f8;
+  color: #222;
+
+  font-family:
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+
+.container {
+  width: min(
+    680px,
+    calc(100% - 40px)
+  );
+
+  margin: 32px auto;
+  padding: 32px;
+
+  background: white;
+
+  border-radius: 12px;
+
+  box-shadow:
+    0 4px 20px
+    rgb(0 0 0 / 8%);
+}
+
+h1 {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+.description {
+  margin-top: 0;
+  margin-bottom: 28px;
+
+  color: #666;
+}
+
+.field {
+  margin-bottom: 20px;
+}
+
+.field label {
+  display: block;
+
+  margin-bottom: 8px;
+
+  font-weight: 600;
+}
+
+input,
+select,
+button {
+  font: inherit;
+}
+
+input,
+select {
+  width: 100%;
+
+  padding: 10px 12px;
+
+  border:
+    1px solid #c8ccd2;
+
+  border-radius: 6px;
+
+  background: white;
+}
+
+input:focus,
+select:focus {
+  outline:
+    2px solid #9dbffc;
+
+  border-color: #4f86e8;
+}
+
+.date-row {
+  display: grid;
+
+  grid-template-columns:
+    1fr 1fr;
+
+  gap: 16px;
+}
+
+.directory-row {
+  display: grid;
+
+  grid-template-columns:
+    1fr auto;
+
+  gap: 8px;
+}
+
+.primary-button,
+.secondary-button {
+  border: 0;
+  border-radius: 6px;
+
+  cursor: pointer;
+}
+
+.primary-button {
+  width: 100%;
+
+  padding: 12px;
+
+  background: #2563eb;
+  color: white;
+
+  font-weight: 600;
+}
+
+.secondary-button {
+  padding: 0 20px;
+
+  background: #e5e7eb;
+}
+
+button:disabled {
+  opacity: 0.6;
+
+  cursor: not-allowed;
+}
+
+.progress-section {
+  margin-top: 28px;
+}
+
+progress {
+  width: 100%;
+  height: 20px;
+}
+
+#status-text {
+  margin-bottom: 0;
+
+  color: #555;
+}
+
+.log-section {
+  margin-top: 24px;
+}
+
+.log-section h2 {
+  font-size: 16px;
+}
+
+#log-output {
+  height: 180px;
+
+  overflow: auto;
+
+  padding: 12px;
+
+  background: #111827;
+  color: #d1fae5;
+
+  border-radius: 6px;
+
+  font-family:
+    Consolas,
+    monospace;
+
+  font-size: 13px;
+
+  white-space: pre-wrap;
+}
+
+.instrument-fieldset {
+  margin: 0 0 24px;
+  padding: 20px;
+
+  border:
+    1px solid #c8ccd2;
+
+  border-radius: 8px;
+}
+
+.instrument-fieldset legend {
+  padding: 0 8px;
+  font-weight: 600;
+}
+
+.instrument-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  margin-bottom: 20px;
+}
+
+.small-button {
+  padding: 8px 12px;
+
+  border: 0;
+  border-radius: 6px;
+
+  background: #e5e7eb;
+
+  cursor: pointer;
+}
+
+.small-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.instrument-group-title {
+  margin: 18px 0 10px;
+
+  font-size: 15px;
+}
+
+.instrument-grid {
+  display: grid;
+
+  grid-template-columns:
+    repeat(
+      auto-fit,
+      minmax(120px, 1fr)
+    );
+
+  gap: 10px;
+}
+
+.instrument-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  padding: 8px 10px;
+
+  border:
+    1px solid #e0e3e7;
+
+  border-radius: 6px;
+
+  cursor: pointer;
+}
+
+.instrument-item:hover {
+  background: #f5f7fa;
+}
+
+.instrument-item input {
+  width: auto;
+  margin: 0;
+}
