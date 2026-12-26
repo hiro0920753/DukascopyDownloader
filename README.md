@@ -6,4 +6,10 @@ Windows 10 / 11（64ビット）対応。Dukascopyのヒストリカルデータ
 
 保存した Dukascopy-Downloader-2.0.0-x64.exe をダブルクリックすると起動します。インストールは不要です。
 
-このページは配布専用です。「Code → Download ZIP」や「Source code」にアプリ本体は含まれません。
+## note第1弾を読んだ方へ
+
+**[第1弾で紹介した旧版 v1.0.0 をダウンロード（EXE）](https://github.com/hiro0920753/DukascopyDownloader/releases/download/v1.0.0/Dukascopy-Downloader-1.0.0-x64.exe)**
+
+[記事](https://note.com/hiro_dev/n/n5bd5a83f150f) の手順どおり **Code → Download ZIP** を選んでも初版を入手できます。ZIPを「すべて展開」し、フォルダ内の **Dukascopy Downloader-1.0.0-x64.exe** をダブルクリックしてください。上の旧版リンクから保存した場合も同じ内容です。
+
+旧版ではデータを取得できない場合があります。通常はページ上部の **v2.0.0** をお使いください。アプリのソースコードは現在公開していません。
